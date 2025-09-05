@@ -1,254 +1,354 @@
-import React, { useState, useEffect } from 'react';
-import { PlusCircle, Trash2, DollarSign, Calendar, Tag, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
+/* 
+Create package.json file with this content:
+{
+  "name": "expense-tracker",
+  "version": "1.0.0",
+  "description": "A full-stack expense tracking application",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "cors": "^2.8.5",
+    "body-parser": "^1.20.2",
+    "uuid": "^9.0.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  }
+}
+*/
 
-const ExpenseTracker = () => {
-  const [expenses, setExpenses] = useState([]);
-  const [showForm, setShowForm] = useState(false);
-  const [filter, setFilter] = useState('all');
-  const [sortBy, setSortBy] = useState('date');
-  const [formData, setFormData] = useState({
-    description: '',
-    amount: '',
-    category: '',
-    date: new Date().toISOString().split('T')[0]
-  });
+// server.js
+const express = require('express');
+const cors = require('cors');
+const bodyParser = require('body-parser');
+const { v4: uuidv4 } = require('uuid');
+const path = require('path');
 
-  // Sample data for demonstration
-  useEffect(() => {
-    const sampleExpenses = [
-      { id: 1, description: 'Groceries', amount: 85.50, category: 'Food', date: '2025-01-15', type: 'expense' },
-      { id: 2, description: 'Salary', amount: 3000, category: 'Income', date: '2025-01-01', type: 'income' },
-      { id: 3, description: 'Coffee', amount: 4.50, category: 'Food', date: '2025-01-14', type: 'expense' },
-      { id: 4, description: 'Gas', amount: 45, category: 'Transportation', date: '2025-01-13', type: 'expense' }
-    ];
-    setExpenses(sampleExpenses);
-  }, []);
+const app = express();
+const PORT = process.env.PORT || 3000;
 
-  const categories = ['Food', 'Transportation', 'Entertainment', 'Shopping', 'Bills', 'Healthcare', 'Income', 'Other'];
+// Middleware
+app.use(cors());
+app.use(bodyParser.json());
+app.use(express.static(path.join(__dirname, 'public')));
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!formData.description || !formData.amount || !formData.category) return;
+// In-memory data store (in production, use a database)
+let expenses = [
+  {
+    id: uuidv4(),
+    description: 'Groceries',
+    amount: 85.50,
+    category: 'Food',
+    type: 'expense',
+    date: '2025-01-15',
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: uuidv4(),
+    description: 'Salary',
+    amount: 3000,
+    category: 'Income',
+    type: 'income',
+    date: '2025-01-01',
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: uuidv4(),
+    description: 'Coffee',
+    amount: 4.50,
+    category: 'Food',
+    type: 'expense',
+    date: '2025-01-14',
+    createdAt: new Date().toISOString()
+  }
+];
 
-    const newExpense = {
-      id: Date.now(),
-      ...formData,
-      amount: parseFloat(formData.amount),
-      type: formData.category === 'Income' ? 'income' : 'expense'
-    };
+// Routes
 
-    setExpenses([newExpense, ...expenses]);
-    setFormData({
-      description: '',
-      amount: '',
-      category: '',
-      date: new Date().toISOString().split('T')[0]
-    });
-    setShowForm(false);
-  };
-
-  const deleteExpense = (id) => {
-    setExpenses(expenses.filter(exp => exp.id !== id));
-  };
-
-  const getFilteredAndSortedExpenses = () => {
-    let filtered = expenses;
+// Get all expenses with optional filtering and sorting
+app.get('/api/expenses', (req, res) => {
+  try {
+    let filteredExpenses = [...expenses];
     
-    if (filter === 'expenses') {
-      filtered = expenses.filter(exp => exp.type === 'expense');
-    } else if (filter === 'income') {
-      filtered = expenses.filter(exp => exp.type === 'income');
+    // Filter by type
+    if (req.query.type && req.query.type !== 'all') {
+      filteredExpenses = filteredExpenses.filter(exp => exp.type === req.query.type);
     }
-
-    return filtered.sort((a, b) => {
-      if (sortBy === 'date') return new Date(b.date) - new Date(a.date);
-      if (sortBy === 'amount') return b.amount - a.amount;
-      return a.description.localeCompare(b.description);
+    
+    // Filter by category
+    if (req.query.category) {
+      filteredExpenses = filteredExpenses.filter(exp => 
+        exp.category.toLowerCase().includes(req.query.category.toLowerCase())
+      );
+    }
+    
+    // Sort
+    const sortBy = req.query.sortBy || 'date';
+    const order = req.query.order || 'desc';
+    
+    filteredExpenses.sort((a, b) => {
+      let aVal, bVal;
+      
+      switch (sortBy) {
+        case 'amount':
+          aVal = a.amount;
+          bVal = b.amount;
+          break;
+        case 'description':
+          aVal = a.description.toLowerCase();
+          bVal = b.description.toLowerCase();
+          break;
+        case 'date':
+        default:
+          aVal = new Date(a.date);
+          bVal = new Date(b.date);
+          break;
+      }
+      
+      if (order === 'asc') {
+        return aVal > bVal ? 1 : -1;
+      } else {
+        return aVal < bVal ? 1 : -1;
+      }
     });
-  };
+    
+    res.json({
+      success: true,
+      data: filteredExpenses,
+      count: filteredExpenses.length
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Error fetching expenses',
+      error: error.message
+    });
+  }
+});
 
-  const calculateTotals = () => {
-    const income = expenses.filter(exp => exp.type === 'income').reduce((sum, exp) => sum + exp.amount, 0);
-    const expenseTotal = expenses.filter(exp => exp.type === 'expense').reduce((sum, exp) => sum + exp.amount, 0);
-    return { income, expenses: expenseTotal, balance: income - expenseTotal };
-  };
+// Get expense summary/statistics
+app.get('/api/expenses/summary', (req, res) => {
+  try {
+    const income = expenses.filter(exp => exp.type === 'income')
+                           .reduce((sum, exp) => sum + exp.amount, 0);
+    
+    const expenseTotal = expenses.filter(exp => exp.type === 'expense')
+                                .reduce((sum, exp) => sum + exp.amount, 0);
+    
+    const balance = income - expenseTotal;
+    
+    // Category breakdown
+    const categoryBreakdown = {};
+    expenses.forEach(exp => {
+      if (exp.type === 'expense') {
+        categoryBreakdown[exp.category] = (categoryBreakdown[exp.category] || 0) + exp.amount;
+      }
+    });
+    
+    res.json({
+      success: true,
+      data: {
+        totalIncome: income,
+        totalExpenses: expenseTotal,
+        balance: balance,
+        transactionCount: expenses.length,
+        categoryBreakdown: categoryBreakdown
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Error calculating summary',
+      error: error.message
+    });
+  }
+});
 
-  const totals = calculateTotals();
-  const filteredExpenses = getFilteredAndSortedExpenses();
+// Get single expense by ID
+app.get('/api/expenses/:id', (req, res) => {
+  try {
+    const expense = expenses.find(exp => exp.id === req.params.id);
+    
+    if (!expense) {
+      return res.status(404).json({
+        success: false,
+        message: 'Expense not found'
+      });
+    }
+    
+    res.json({
+      success: true,
+      data: expense
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Error fetching expense',
+      error: error.message
+    });
+  }
+});
 
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
-      <div className="max-w-4xl mx-auto">
-        {/* Header */}
-        <div className="bg-white rounded-xl shadow-lg p-6 mb-6">
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-3">
-              <Wallet className="w-8 h-8 text-indigo-600" />
-              <h1 className="text-3xl font-bold text-gray-800">Expense Tracker</h1>
-            </div>
-            <button
-              onClick={() => setShowForm(!showForm)}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition-colors"
-            >
-              <PlusCircle className="w-5 h-5" />
-              Add Transaction
-            </button>
-          </div>
+// Create new expense
+app.post('/api/expenses', (req, res) => {
+  try {
+    const { description, amount, category, date } = req.body;
+    
+    // Validation
+    if (!description || !amount || !category || !date) {
+      return res.status(400).json({
+        success: false,
+        message: 'Missing required fields: description, amount, category, date'
+      });
+    }
+    
+    if (typeof amount !== 'number' || amount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Amount must be a positive number'
+      });
+    }
+    
+    const newExpense = {
+      id: uuidv4(),
+      description: description.trim(),
+      amount: parseFloat(amount),
+      category: category.trim(),
+      type: category.toLowerCase() === 'income' ? 'income' : 'expense',
+      date: date,
+      createdAt: new Date().toISOString()
+    };
+    
+    expenses.unshift(newExpense); // Add to beginning for recent first
+    
+    res.status(201).json({
+      success: true,
+      message: 'Expense created successfully',
+      data: newExpense
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Error creating expense',
+      error: error.message
+    });
+  }
+});
 
-          {/* Summary Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-green-50 p-4 rounded-lg border-l-4 border-green-500">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-green-600 text-sm font-medium">Income</p>
-                  <p className="text-2xl font-bold text-green-700">${totals.income.toFixed(2)}</p>
-                </div>
-                <TrendingUp className="w-8 h-8 text-green-500" />
-              </div>
-            </div>
-            
-            <div className="bg-red-50 p-4 rounded-lg border-l-4 border-red-500">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-red-600 text-sm font-medium">Expenses</p>
-                  <p className="text-2xl font-bold text-red-700">${totals.expenses.toFixed(2)}</p>
-                </div>
-                <TrendingDown className="w-8 h-8 text-red-500" />
-              </div>
-            </div>
-            
-            <div className={`p-4 rounded-lg border-l-4 ${totals.balance >= 0 ? 'bg-blue-50 border-blue-500' : 'bg-orange-50 border-orange-500'}`}>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className={`text-sm font-medium ${totals.balance >= 0 ? 'text-blue-600' : 'text-orange-600'}`}>Balance</p>
-                  <p className={`text-2xl font-bold ${totals.balance >= 0 ? 'text-blue-700' : 'text-orange-700'}`}>
-                    ${totals.balance.toFixed(2)}
-                  </p>
-                </div>
-                <DollarSign className={`w-8 h-8 ${totals.balance >= 0 ? 'text-blue-500' : 'text-orange-500'}`} />
-              </div>
-            </div>
-          </div>
-        </div>
+// Update expense
+app.put('/api/expenses/:id', (req, res) => {
+  try {
+    const expenseIndex = expenses.findIndex(exp => exp.id === req.params.id);
+    
+    if (expenseIndex === -1) {
+      return res.status(404).json({
+        success: false,
+        message: 'Expense not found'
+      });
+    }
+    
+    const { description, amount, category, date } = req.body;
+    
+    // Validation
+    if (amount && (typeof amount !== 'number' || amount <= 0)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Amount must be a positive number'
+      });
+    }
+    
+    // Update expense
+    const updatedExpense = {
+      ...expenses[expenseIndex],
+      ...(description && { description: description.trim() }),
+      ...(amount && { amount: parseFloat(amount) }),
+      ...(category && { 
+        category: category.trim(),
+        type: category.toLowerCase() === 'income' ? 'income' : 'expense'
+      }),
+      ...(date && { date: date }),
+      updatedAt: new Date().toISOString()
+    };
+    
+    expenses[expenseIndex] = updatedExpense;
+    
+    res.json({
+      success: true,
+      message: 'Expense updated successfully',
+      data: updatedExpense
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Error updating expense',
+      error: error.message
+    });
+  }
+});
 
-        {/* Add Transaction Form */}
-        {showForm && (
-          <div className="bg-white rounded-xl shadow-lg p-6 mb-6">
-            <h2 className="text-xl font-bold text-gray-800 mb-4">Add New Transaction</h2>
-            <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
-                <input
-                  type="text"
-                  value={formData.description}
-                  onChange={(e) => setFormData({...formData, description: e.target.value})}
-                  className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                  placeholder="Enter description"
-                  required
-                />
-              </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Amount</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={formData.amount}
-                  onChange={(e) => setFormData({...formData, amount: e.target.value})}
-                  className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                  placeholder="0.00"
-                  required
-                />
-              </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Category</label>
-                <select
-                  value={formData.category}
-                  onChange={(e) => setFormData({...formData, category: e.target.value})}
-                  className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                  required
-                >
-                  <option value="">Select category</option>
-                  {categories.map(cat => (
-                    <option key={cat} value={cat}>{cat}</option>
-                  ))}
-                </select>
-              </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Date</label>
-                <input
-                  type="date"
-                  value={formData.date}
-                  onChange={(e) => setFormData({...formData, date: e.target.value})}
-                  className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                  required
-                />
-              </div>
-              
-              <div className="md:col-span-2 flex gap-2">
-                <button
-                  type="submit"
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-lg transition-colors"
-                >
-                  Add Transaction
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowForm(false)}
-                  className="bg-gray-500 hover:bg-gray-600 text-white px-6 py-3 rounded-lg transition-colors"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
+// Delete expense
+app.delete('/api/expenses/:id', (req, res) => {
+  try {
+    const expenseIndex = expenses.findIndex(exp => exp.id === req.params.id);
+    
+    if (expenseIndex === -1) {
+      return res.status(404).json({
+        success: false,
+        message: 'Expense not found'
+      });
+    }
+    
+    const deletedExpense = expenses.splice(expenseIndex, 1)[0];
+    
+    res.json({
+      success: true,
+      message: 'Expense deleted successfully',
+      data: deletedExpense
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Error deleting expense',
+      error: error.message
+    });
+  }
+});
 
-        {/* Filters and Controls */}
-        <div className="bg-white rounded-xl shadow-lg p-6 mb-6">
-          <div className="flex flex-col md:flex-row gap-4 items-center justify-between">
-            <div className="flex gap-2">
-              <button
-                onClick={() => setFilter('all')}
-                className={`px-4 py-2 rounded-lg transition-colors ${filter === 'all' ? 'bg-indigo-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'}`}
-              >
-                All
-              </button>
-              <button
-                onClick={() => setFilter('income')}
-                className={`px-4 py-2 rounded-lg transition-colors ${filter === 'income' ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'}`}
-              >
-                Income
-              </button>
-              <button
-                onClick={() => setFilter('expenses')}
-                className={`px-4 py-2 rounded-lg transition-colors ${filter === 'expenses' ? 'bg-red-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'}`}
-              >
-                Expenses
-              </button>
-            </div>
-            
-            <div className="flex items-center gap-2">
-              <label className="text-sm font-medium text-gray-700">Sort by:</label>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                className="p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-              >
-                <option value="date">Date</option>
-                <option value="amount">Amount</option>
-                <option value="description">Description</option>
-              </select>
-            </div>
-          </div>
-        </div>
+// Serve frontend
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
 
-        {/* Transactions List */}
-        <div className="bg-white rounded-xl shadow-lg overflow-hidden">
-          <div className="p-6 border-b border-gray-200">
-            <h2 className="text-xl font-bold text-gray-800">Recent Transactions</h2>
-          </div>
-          
-          <div className="max-h-96 overflow-y
+// Error handling middleware
+app.use((err, req, res, next) => {
+  console.error(err.stack);
+  res.status(500).json({
+    success: false,
+    message: 'Something went wrong!',
+    error: process.env.NODE_ENV === 'development' ? err.message : 'Internal server error'
+  });
+});
+
+// 404 handler
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: 'Route not found'
+  });
+});
+
+app.listen(PORT, () => {
+  console.log(`🚀 Expense Tracker Server running on http://localhost:${PORT}`);
+  console.log('📊 API endpoints available:');
+  console.log('  GET    /api/expenses - Get all expenses');
+  console.log('  GET    /api/expenses/summary - Get summary stats');
+  console.log('  POST   /api/expenses - Create new expense');
+  console.log('  PUT    /api/expenses/:id - Update expense');
+  console.log('  DELETE /api/expenses/:id - Delete expense');
+});
+
+module.exports = app;
